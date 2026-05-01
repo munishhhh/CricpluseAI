@@ -316,7 +316,7 @@ User: "${message}"`;
   }
 });
 
-/* ════════ API: PREDICT ════════ */
+/* ════════ API: PREDICT (manual) ════════ */
 app.post('/api/predict', (req, res) => {
   const { prediction } = req.body;
   if (!prediction) return res.status(400).json({ error: 'prediction required' });
@@ -325,6 +325,57 @@ app.post('/api/predict', (req, res) => {
     if (err) return res.status(500).json({ error: 'DB error' });
     res.json({ ok: true, locked: prediction });
   });
+});
+
+/* ════════ API: PREDICT-AI (Gemini match prediction) ════════ */
+app.post('/api/predict-ai', async (req, res) => {
+  const apiKey = req.headers['x-gemini-api-key'] || GEMINI_KEY;
+  if (!apiKey) return res.status(401).json({ error: 'No Gemini API key. Set it in the AI Co-Host panel.' });
+
+  const s = matchCache;
+  if (!s) return res.status(404).json({ error: 'No live match data yet. Start the live feed first.' });
+
+  const t1 = s.teams?.[0];
+  const t2 = s.teams?.[1];
+  const score1 = t1?.score ? `${t1.name}: ${t1.score} (${t1.overs} ov)` : `${t1?.name}: yet to bat`;
+  const score2 = t2?.score ? `${t2.name}: ${t2.score} (${t2.overs} ov)` : `${t2?.name}: yet to bat`;
+
+  const prompt = `You are CricPulse AI — a data-driven cricket prediction engine. Analyze the live match below and give a structured prediction.
+
+LIVE MATCH: ${s.seriesName || 'IPL 2026'}
+Venue: ${s.venue || 'N/A'}
+Toss: ${s.toss || 'N/A'}
+Score: ${score1} | ${score2}
+Current status: ${s.result || 'In Progress'}
+CRR: ${s.crr || 'N/A'} | RRR: ${s.rrr || 'N/A'}
+
+Respond in this EXACT JSON format (no markdown, just raw JSON):
+{
+  "winner": "Team name",
+  "winProbability": "XX%",
+  "winMargin": "e.g. by 23 runs or by 4 wickets",
+  "keyFactor": "One sentence on the deciding factor",
+  "mvp": "Most likely Player of the Match and why (1 sentence)",
+  "scoreProjection": "e.g. RR projected 168, DC chase target",
+  "confidence": "High / Medium / Low",
+  "analysis": "2-3 sentence dramatic analysis of the match situation"
+}`;
+
+  try {
+    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: 'gemini-2.0-flash' });
+    const result = await model.generateContent(prompt);
+    let text = result.response.text().trim();
+    // Strip markdown code fences if present
+    text = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/,'').trim();
+    const prediction = JSON.parse(text);
+    res.json({ ok: true, prediction, generatedAt: new Date().toLocaleTimeString('en-IN') });
+  } catch (err) {
+    console.error('[predict-ai]', err.message);
+    if (err.message?.includes('401') || err.message?.includes('API_KEY')) return res.status(401).json({ error: 'Invalid Gemini API key.' });
+    if (err.message?.includes('429')) return res.status(429).json({ error: 'Gemini rate limit. Try in a moment.' });
+    if (err instanceof SyntaxError) return res.status(500).json({ error: 'AI returned malformed response. Try again.' });
+    res.status(500).json({ error: err.message });
+  }
 });
 
 /* ════════ API: CONFIG (lets frontend know the default Gemini key) ════════ */
