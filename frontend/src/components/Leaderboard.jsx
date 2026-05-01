@@ -286,9 +286,8 @@ function Leaderboard({ leaderboard, iplStandings }) {
   const [tab, setTab] = useState('ipl');
 
   const tabs = [
-    ['ipl',     '🏏 IPL TABLE'],
-    ['predict', '⚡ PREDICT'],
-    ['ai',      '🔮 AI PREDICT'],
+    ['ipl', '🏏 IPL TABLE'],
+    ['ai',  '🔮 AI PREDICT'],
   ];
 
   return (
@@ -303,7 +302,7 @@ function Leaderboard({ leaderboard, iplStandings }) {
               style={{
                 background:    tab === id ? 'rgba(0,234,255,0.12)' : 'transparent',
                 border:        'none',
-                borderRight:   id !== 'ai' ? '1px solid var(--border)' : 'none',
+                borderRight:   id === 'ipl' ? '1px solid var(--border)' : 'none',
                 color:         tab === id ? 'var(--cyan)' : 'var(--text-muted)',
                 padding:       '5px 10px',
                 fontFamily:    'var(--mono)',
@@ -321,9 +320,8 @@ function Leaderboard({ leaderboard, iplStandings }) {
 
       <div className="panel-body">
         <AnimatePresence mode="wait">
-          {tab === 'ipl'     && <IPLStandings         key="ipl"  iplStandings={iplStandings} />}
-          {tab === 'predict' && <PredictionLeaderboard key="pred" leaderboard={leaderboard} />}
-          {tab === 'ai'      && <AIPredictTab          key="ai" />}
+          {tab === 'ipl' && <IPLStandings key="ipl" iplStandings={iplStandings} />}
+          {tab === 'ai'  && <AIPredictTab  key="ai" />}
         </AnimatePresence>
       </div>
     </motion.div>
