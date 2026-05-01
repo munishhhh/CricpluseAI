@@ -4,6 +4,7 @@
  * KEY DESIGN: Polling only starts when user clicks "START LIVE" button.
  * Poll interval: 60s to protect free tier quota.
  */
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
 const express   = require('express');
 const http      = require('http');
@@ -12,11 +13,11 @@ const cors      = require('cors');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const sqlite3   = require('sqlite3').verbose();
 
-/* ════════ API KEYS ════════ */
-const RAPIDAPI_KEY  = '464318cd83mshe8996146801015bp1bd445jsnf47dc678be12';
-const RAPIDAPI_HOST = 'crickbuzz-official-apis.p.rapidapi.com';
+/* ════════ API KEYS (from .env) ════════ */
+const RAPIDAPI_KEY  = process.env.RAPIDAPI_KEY  || '';
+const RAPIDAPI_HOST = process.env.RAPIDAPI_HOST || 'crickbuzz-official-apis.p.rapidapi.com';
 const CRICBUZZ_BASE = `https://${RAPIDAPI_HOST}`;
-const GEMINI_KEY    = 'AIzaSyCxJ42iWzsWPszQF4dF0clLhr3e1GkRFCA';
+const GEMINI_KEY    = process.env.GEMINI_API_KEY || '';
 
 const RAPID_HEADERS = {
   'x-rapidapi-key':  RAPIDAPI_KEY,
@@ -25,6 +26,7 @@ const RAPID_HEADERS = {
 };
 
 const POLL_INTERVAL = 60000; // 60s — safe for free tier (~1 req/min)
+const PORT          = process.env.PORT || 8000;
 
 /* ════════ SERVER ════════ */
 const app    = express();
@@ -325,15 +327,26 @@ app.post('/api/predict', (req, res) => {
   });
 });
 
+/* ════════ API: CONFIG (lets frontend know the default Gemini key) ════════ */
+// Returns only whether a key exists, not the key itself — safer for sharing
+app.get('/api/config', (_req, res) => {
+  res.json({
+    hasGeminiKey:  !!GEMINI_KEY,
+    hasRapidKey:   !!RAPIDAPI_KEY,
+    // Send masked key so frontend can pre-fill the field (first 8 chars only)
+    geminiKeyHint: GEMINI_KEY ? GEMINI_KEY.slice(0, 8) + '...' : null,
+  });
+});
+
 /* ════════ API: IPL STANDINGS ════════ */
 app.get('/api/ipl-standings', (_req, res) => res.json({ data: IPL_POINTS_TABLE }));
 
 /* ════════ START ════════ */
-const PORT = 8000;
 server.listen(PORT, () => {
-  console.log(`\n🏏 CricPulse AI Backend — PORT ${PORT}`);
+  console.log(`\n🏑 CricPulse AI Backend — PORT ${PORT}`);
   console.log(`   API: Crickbuzz Official APIs (RapidAPI)`);
-  console.log(`   Gemini: gemini-2.0-flash`);
+  console.log(`   RapidAPI Key: ${RAPIDAPI_KEY ? '✓ Loaded from .env' : '✗ MISSING — set RAPIDAPI_KEY in .env'}`);
+  console.log(`   Gemini Key:   ${GEMINI_KEY   ? '✓ Loaded from .env' : '✗ MISSING — set GEMINI_API_KEY in .env'}`);
   console.log(`   Polling: MANUAL — user clicks START LIVE button`);
   console.log(`   Interval: ${POLL_INTERVAL / 1000}s when active\n`);
 });

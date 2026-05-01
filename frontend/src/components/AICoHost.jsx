@@ -1,22 +1,42 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { IcoMsg, IcoSend, IcoTrash, IcoKey } from './Icons';
 
-const GEMINI_KEY = 'AIzaSyCxJ42iWzsWPszQF4dF0clLhr3e1GkRFCA';
-
 const WELCOME = {
   role: 'ai',
   content: "🏏 LIVE! I'm wired into the match right now. Ask me anything — what just happened, who's winning, predictions, or tactics!"
 };
 
 function AICoHost({ matchState }) {
-  const [messages, setMessages]         = useState([WELCOME]);
-  const [input, setInput]               = useState('');
-  const [loading, setLoading]           = useState(false);
-  const [showKeyInput, setShowKeyInput] = useState(false);
-  const [geminiKey, setGeminiKey]       = useState(
-    localStorage.getItem('gemini_api_key') || GEMINI_KEY
-  );
+  const [messages,      setMessages]      = useState([WELCOME]);
+  const [input,         setInput]         = useState('');
+  const [loading,       setLoading]       = useState(false);
+  const [showKeyInput,  setShowKeyInput]  = useState(false);
+  const [geminiKey,     setGeminiKey]     = useState('');
+  const [keySource,     setKeySource]     = useState('loading'); // 'env' | 'user' | 'missing'
   const bottomRef = useRef(null);
+
+  /* On mount: fetch default key status from backend .env */
+  useEffect(() => {
+    const stored = localStorage.getItem('gemini_api_key');
+    if (stored) {
+      setGeminiKey(stored);
+      setKeySource('user');
+      return;
+    }
+    fetch('/api/config')
+      .then(r => r.json())
+      .then(cfg => {
+        if (cfg.hasGeminiKey) {
+          // Use backend env key — pass empty string; backend falls back to .env key
+          setGeminiKey('');
+          setKeySource('env');
+        } else {
+          setKeySource('missing');
+          setShowKeyInput(true); // force open if no key anywhere
+        }
+      })
+      .catch(() => setKeySource('missing'));
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -31,6 +51,23 @@ function AICoHost({ matchState }) {
     }
   };
 
+  const handleKeyChange = (val) => {
+    setGeminiKey(val);
+    if (val) {
+      localStorage.setItem('gemini_api_key', val);
+      setKeySource('user');
+    } else {
+      localStorage.removeItem('gemini_api_key');
+      setKeySource('env');
+    }
+  };
+
+  const resetToEnvKey = () => {
+    localStorage.removeItem('gemini_api_key');
+    setGeminiKey('');
+    setKeySource('env');
+  };
+
   const send = async () => {
     const msg = input.trim();
     if (!msg || loading) return;
@@ -38,13 +75,14 @@ function AICoHost({ matchState }) {
     setInput('');
     setLoading(true);
 
+    const headers = { 'Content-Type': 'application/json' };
+    // Only send key header if user has overridden — otherwise backend uses .env
+    if (geminiKey) headers['x-gemini-api-key'] = geminiKey;
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-gemini-api-key': geminiKey
-        },
+        headers,
         body: JSON.stringify({ message: msg, matchState })
       });
       const data = await res.json();
@@ -58,34 +96,73 @@ function AICoHost({ matchState }) {
     }
   };
 
+  /* Key source badge */
+  const KeyBadge = () => {
+    const badges = {
+      env:     { color: 'var(--green)',  label: '● ENV KEY ACTIVE' },
+      user:    { color: 'var(--cyan)',   label: '● CUSTOM KEY ACTIVE' },
+      missing: { color: 'var(--red)',    label: '✗ NO KEY SET' },
+      loading: { color: 'var(--text-muted)', label: '○ LOADING...' },
+    };
+    const b = badges[keySource] || badges.loading;
+    return (
+      <span style={{ fontFamily: 'var(--mono)', fontSize: 9, color: b.color, letterSpacing: 1 }}>
+        {b.label}
+      </span>
+    );
+  };
+
   return (
     <div className="panel app-cohost" style={{ height: '100%' }}>
       <div className="panel-header">
         <span className="panel-title"><IcoMsg size={14} /> AI CO-HOST</span>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button className="icon-btn" title="API Key" onClick={() => setShowKeyInput(v => !v)}>
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <KeyBadge />
+          <button className="icon-btn" title="Change Gemini API Key" onClick={() => setShowKeyInput(v => !v)}>
             <IcoKey size={13} />
           </button>
-          <button className="icon-btn clear" title="Clear" onClick={() => setMessages([WELCOME])}>
+          <button className="icon-btn clear" title="Clear chat" onClick={() => setMessages([WELCOME])}>
             <IcoTrash size={13} />
           </button>
         </div>
       </div>
 
+      {/* Key Override Panel */}
       {showKeyInput && (
         <div className="key-setup">
           <div className="key-label">
             <span>GEMINI API KEY</span>
-            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" style={{ color: 'var(--cyan)', fontSize: 9, textDecoration: 'none' }}>GET KEY →</a>
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer"
+              style={{ color: 'var(--cyan)', fontSize: 9, textDecoration: 'none' }}>
+              GET KEY →
+            </a>
           </div>
           <input
             type="password"
             className="key-input"
-            placeholder="AIza..."
+            placeholder={keySource === 'env' ? 'Using server .env key — type to override' : 'AIza...'}
             value={geminiKey}
-            onChange={e => { setGeminiKey(e.target.value); localStorage.setItem('gemini_api_key', e.target.value); }}
+            onChange={e => handleKeyChange(e.target.value)}
             autoComplete="off"
           />
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 9, color: 'var(--text-muted)', letterSpacing: 1 }}>
+              {keySource === 'env' && 'Default key from server .env is active'}
+              {keySource === 'user' && 'Custom key saved in browser'}
+              {keySource === 'missing' && '⚠ No key found — AI will not work'}
+            </span>
+            {keySource === 'user' && (
+              <button
+                onClick={resetToEnvKey}
+                style={{
+                  fontFamily: 'var(--mono)', fontSize: 9, color: 'var(--orange)',
+                  background: 'none', border: 'none', cursor: 'pointer', letterSpacing: 1
+                }}
+              >
+                RESET TO ENV KEY
+              </button>
+            )}
+          </div>
         </div>
       )}
 
